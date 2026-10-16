@@ -118,16 +118,13 @@ struct SettingsDraft {
         func apply<T: Equatable>(_ path: WritableKeyPath<Settings, T>) {
             if value[keyPath: path] != original[keyPath: path] { result[keyPath: path] = value[keyPath: path] }
         }
-        apply(\.petName); apply(\.skin); apply(\.scale); apply(\.topmost); apply(\.allSpaces)
+        apply(\.skin); apply(\.appIcon); apply(\.scale); apply(\.topmost); apply(\.allSpaces)
         apply(\.wander); apply(\.wanderMin); apply(\.wanderMax); apply(\.hydration); apply(\.hydrationMinutes)
         apply(\.focusMinutes); apply(\.breakMinutes); apply(\.startSound); apply(\.finishSound); apply(\.breakSound)
         apply(\.microbreaks); apply(\.microMin); apply(\.microMax); apply(\.microSeconds)
         apply(\.microStartSound); apply(\.microEndSound); apply(\.provider); apply(\.apiModel)
         apply(\.codexModel); apply(\.reasoning); apply(\.memory); apply(\.screenVision)
         apply(\.claudeModel); apply(\.claudeEffort)
-        if value.skin != original.skin && value.petName == original.petName && ["苏无度", "沈青"].contains(original.petName) {
-            result.petName = value.skin == "shenqing" ? "沈青" : "苏无度"
-        }
         result.normalize()
         return result
     }

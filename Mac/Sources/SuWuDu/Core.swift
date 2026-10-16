@@ -5,8 +5,10 @@ enum PetState: String, Codable, CaseIterable {
 }
 
 struct Settings: Codable, Equatable {
-    var petName = "苏无度"
+    // Character identity comes only from the skin; legacy stored names are ignored.
+    var petName: String { skin == "shenqing" ? "沈青" : "苏无度" }
     var skin = "suwudu"
+    var appIcon: String?
     var scale = 0.82
     var topmost = true
     var allSpaces = true
@@ -49,6 +51,7 @@ struct Settings: Codable, Equatable {
         microMax = min(120, max(microMin, microMax))
         microSeconds = min(300, max(1, microSeconds))
         if !["suwudu", "shenqing"].contains(skin) { skin = "suwudu" }
+        if let icon = appIcon, !["suwudu", "shenqing"].contains(icon) { appIcon = nil }
         if !["codex", "claude", "openai", "offline"].contains(provider) { provider = "offline" }
         claudeModel = claudeModel?.trimmingCharacters(in: .whitespacesAndNewlines)
         if claudeModel?.isEmpty == true { claudeModel = nil }

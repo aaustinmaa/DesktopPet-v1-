@@ -86,8 +86,9 @@ if [[ "$WITH_CLAUDE" == 1 ]]; then
 fi
 ICONSET="$MAC_ROOT/output/$ARCH/AppIcon.iconset"
 mkdir -p "$ICONSET"
-# Full-bleed jade artwork keeps the macOS icon from becoming a small inset badge.
-ICON_SOURCE="$MAC_ROOT/Support/AppIcon.png"
+# Use the same rounded artwork and transparent margin as runtime/Finder icons.
+ICON_SOURCE="$BUILD_STAGING/AppIcon.png"
+"$BIN/SuWuDu" --export-application-icon suwudu "$ICON_SOURCE"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$ICON_SOURCE" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
     double=$((size * 2))

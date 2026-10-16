@@ -102,7 +102,6 @@ enum WindowsImport {
         }
         if let s = try object("settings.json") {
             var value = result.settings
-            value.petName = (s["PetName"] as? String) ?? value.petName
             value.skin = (s["PetSkin"] as? String) ?? value.skin
             value.scale = (s["PetScale"] as? Double) ?? value.scale
             value.topmost = (s["Topmost"] as? Bool) ?? value.topmost

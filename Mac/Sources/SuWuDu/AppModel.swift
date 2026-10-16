@@ -31,9 +31,16 @@ import Combine
     var onSettingsChanged: (() -> Void)?
     var prepareForImport: (() -> Bool)?
     var onAppearanceChanged: (() -> Void)?
-    private var appearancePreview: (skin: String, scale: Double)?
+    @Published private var appearancePreview: (skin: String, scale: Double)?
     var displayedSkin: String { appearancePreview?.skin ?? data.settings.skin }
     var displayedScale: Double { appearancePreview?.scale ?? data.settings.scale }
+    var displayedSettings: Settings {
+        var settings = data.settings
+        settings.skin = displayedSkin
+        settings.scale = displayedScale
+        return settings
+    }
+    var displayedPetName: String { displayedSettings.petName }
     var onStateChanged: ((PetState) -> Void)?
     var onWander: (() -> Void)?
     var onBubble: ((String) -> Void)?
@@ -386,7 +393,7 @@ import Combine
     private func performSend(_ text: String, threadID: String) async {
         defer { busy = false; replyTask = nil }
         guard !Task.isCancelled, let index = data.threads.firstIndex(where: { $0.id == threadID }) else { return }
-        let settings = data.settings
+        let settings = displayedSettings
         let memoryReply = settings.memory ? LocalMemory.process(text, facts: &data.facts) : nil
         let context = LocalMemory.context(thread: data.threads[index], threads: data.threads, facts: data.facts, enabled: settings.memory)
         data.threads[index].messages.append(ChatMessage(role: "user", content: text))

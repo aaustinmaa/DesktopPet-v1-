@@ -2,9 +2,24 @@ import AppKit
 import SwiftUI
 import Combine
 import Sparkle
+import Darwin
 
 @main enum SuWuDuMain {
     @MainActor static func main() {
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == ApplicationIcon.exportArgument {
+            do {
+                guard let icon = ApplicationIcon(rawValue: CommandLine.arguments[2]) else { exit(2) }
+                try icon.pngData().write(to: URL(fileURLWithPath: CommandLine.arguments[3]), options: .atomic)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+            return
+        }
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == ApplicationAppearance.helperArgument {
+            ApplicationAppearance.runHelper(requestFile: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let delegate = AppDelegate()
@@ -37,10 +52,15 @@ import Sparkle
     private var workspaceObservers: [NSObjectProtocol] = []
     private var showingError = false
     private var journalEditor: JournalEditor?
+    private var pendingAppearance: ApplicationAppearance.Request?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let identifier = Bundle.main.bundleIdentifier ?? "com.suwudu.desktop-pet.mac"
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+        let arguments = CommandLine.arguments
+        let helperPID = arguments.count == 3 && arguments[1] == ApplicationAppearance.relaunchArgument ? Int32(arguments[2]) : nil
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first(where: {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && $0.processIdentifier != helperPID
+        }) {
             DistributedNotificationCenter.default().postNotificationName(Notification.Name("\(identifier).recall"), object: nil, userInfo: nil, deliverImmediately: true)
             running.activate(options: [])
             NSApp.terminate(nil)
@@ -48,7 +68,13 @@ import Sparkle
         }
         do {
             let store = try DataStore()
-            let (loaded, warning) = try store.load()
+            let (stored, warning) = try store.load()
+            var loaded = stored
+            let appearanceFailure = ApplicationAppearance.consumeFailure(in: store.directory)
+            if let failure = appearanceFailure, loaded.settings.appIcon == failure.selectedIcon {
+                loaded.settings.appIcon = failure.previousIcon
+                try store.save(loaded)
+            }
             model = AppModel(store: store, loaded: loaded)
             model.prepareForImport = { [weak self] in self?.journalEditor?.save() ?? true }
             desktop = DesktopController(model: model)
@@ -68,7 +94,13 @@ import Sparkle
             })
             NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
             model.$error.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] text in self?.showError(text) }.store(in: &subscriptions)
-            if let warning { model.error = warning }
+            model.$data.map { ApplicationIcon(rawValue: $0.settings.appIcon ?? "") ?? .suwudu }
+                .removeDuplicates().receive(on: RunLoop.main).sink { [weak self] icon in
+                    do { try icon.apply() }
+                    catch { self?.model.error = error.localizedDescription }
+                }.store(in: &subscriptions)
+            let warnings = [warning, appearanceFailure?.message].compactMap { $0 }
+            if !warnings.isEmpty { model.error = warnings.joined(separator: "\n") }
             ScreenCapture.cleanup()
             if let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String, !feed.isEmpty,
                let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String, !key.isEmpty {
@@ -107,9 +139,18 @@ import Sparkle
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard model != nil else { return .terminateNow }
-        guard journalEditor?.save() != false else { return .terminateCancel }
+        guard journalEditor?.save() != false else { cancelAppearanceChange(); return .terminateCancel }
         model.pause()
-        return model.persist() ? .terminateNow : .terminateCancel
+        guard model.persist() else { cancelAppearanceChange(); return .terminateCancel }
+        if let request = pendingAppearance {
+            do { try ApplicationAppearance.startHelper(request) }
+            catch {
+                cancelAppearanceChange()
+                model.error = "无法重新打开应用：\(error.localizedDescription)"
+                return .terminateCancel
+            }
+        }
+        return .terminateNow
     }
     func applicationWillTerminate(_ notification: Notification) {
         guard model != nil else { return }
@@ -164,13 +205,16 @@ import Sparkle
     private func setupMainMenu() {
         let bar = NSMenu()
         let appItem = NSMenuItem()
-        let appMenu = NSMenu()
+        let appTitle = (ApplicationIcon(rawValue: model.data.settings.appIcon ?? "") ?? .suwudu).title
+        ProcessInfo.processInfo.processName = appTitle
+        appItem.title = appTitle
+        let appMenu = NSMenu(title: appTitle)
         appMenu.addItem(MenuAction("启动面板") { [weak self] in self?.openLauncher() })
         appMenu.addItem(MenuAction("和她聊聊") { [weak self] in self?.openChat() })
         appMenu.addItem(MenuAction("任务与专注") { [weak self] in self?.openJournal() })
         appMenu.addItem(MenuAction("设置…") { [weak self] in self?.openSettings() })
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "退出苏无度", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "退出\(appTitle)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         bar.addItem(appItem)
         let editItem = NSMenuItem()
@@ -253,8 +297,29 @@ import Sparkle
         show("settings", title: "苏无度沈青设置", view: SettingsView(model: model, close: { [weak self] in
             self?.model.endAppearancePreview()
             self?.windows["settings"]?.close()
+        }, applyApplicationAppearance: { [weak self] icon, previousIcon in
+            try self?.applyApplicationAppearance(icon, previousIcon: previousIcon)
         }),
              size: NSSize(width: 620, height: 750), replace: windows["settings"]?.isVisible != true)
+    }
+    private func applyApplicationAppearance(_ icon: ApplicationIcon, previousIcon: String?) throws {
+        if ApplicationAppearance.needsRestart(for: icon) {
+            pendingAppearance = try ApplicationAppearance.prepare(icon: icon, previousIcon: previousIcon, stateDirectory: model.store.directory)
+            NSApp.terminate(nil)
+        } else {
+            guard NSWorkspace.shared.setIcon(try icon.image(), forFile: Bundle.main.bundleURL.path, options: []) else {
+                throw AppError.message("Finder 未能保存新图标，请重新保存后再试。")
+            }
+            setupMainMenu()
+        }
+    }
+    private func cancelAppearanceChange() {
+        guard let request = pendingAppearance else { return }
+        pendingAppearance = nil
+        ApplicationAppearance.discard(request)
+        if model.data.settings.appIcon == request.icon.rawValue {
+            model.changeSettings { $0.appIcon = request.previousIcon }
+        }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender.identifier?.rawValue == "journal" { return journalEditor?.save() ?? true }

@@ -25,7 +25,9 @@ class BuildReplacementTests(unittest.TestCase):
             (root / "OPENAI-CODEX-LICENSE.txt").write_text("license")
             for name in ["Info.plist", "ThirdPartyNotices.txt", "AppIcon.png"]:
                 (mac / "Support" / name).write_text("fixture")
-            (mac / "bin/SuWuDu").write_text("new executable")
+            executable = '#!/bin/sh\nif [ "$1" = --export-application-icon ]; then echo "$2" > "$FAKE_MAC/icon-rendered"; : > "$3"; fi\n'
+            (mac / "bin/SuWuDu").write_text(executable)
+            (mac / "bin/SuWuDu").chmod(0o755)
             if with_claude:
                 runtime = mac / "runtime/claude/arm64"
                 runtime.mkdir(parents=True)
@@ -62,7 +64,8 @@ class BuildReplacementTests(unittest.TestCase):
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertFalse(old.exists())
-                self.assertEqual((old.parent / "Contents/MacOS/SuWuDu").read_text(), "new executable")
+                self.assertEqual((old.parent / "Contents/MacOS/SuWuDu").read_text(), executable)
+                self.assertEqual((mac / "icon-rendered").read_text(), "suwudu\n")
                 if with_claude:
                     self.assertEqual((old.parent / "Contents/Helpers/Claude/claude").read_text(), "original Anthropic-signed executable")
                     self.assertNotIn("Contents/Helpers/Claude/claude", (mac / "signing-commands").read_text())

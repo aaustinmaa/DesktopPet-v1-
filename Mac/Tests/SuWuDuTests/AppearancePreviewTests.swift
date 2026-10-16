@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Testing
 @testable import SuWuDu
 
@@ -8,16 +9,24 @@ struct AppearancePreviewTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = AppModel(store: try DataStore(directory: directory), loaded: AppData())
         let original = model.data.settings
+        var viewUpdates = 0
+        let subscription = model.objectWillChange.sink { viewUpdates += 1 }
+        defer { subscription.cancel() }
         var changes: [Double] = []
         var skins: [String] = []
+        var names: [String] = []
         model.onAppearanceChanged = {
             changes.append(model.displayedScale)
             skins.append(model.displayedSkin)
+            names.append(model.displayedPetName)
         }
         for scale in [0.4, 0.7, 1.2] { model.previewAppearance(skin: "suwudu", scale: scale) }
         model.previewAppearance(skin: "shenqing", scale: 1.2)
         #expect(changes == [0.4, 0.7, 1.2, 1.2])
         #expect(skins == ["suwudu", "suwudu", "suwudu", "shenqing"])
+        #expect(names == ["苏无度", "苏无度", "苏无度", "沈青"])
+        #expect(viewUpdates >= 4)
+        #expect(model.displayedSettings.petName == "沈青")
         #expect(model.data.settings == original)
         // Timer/position saves during an open settings window cannot commit its preview.
         model.persist()
@@ -43,6 +52,8 @@ struct AppearancePreviewTests {
         model.endAppearancePreview() // Cancel button followed by windowWillClose.
         #expect(notifications == 2)
         #expect(model.displayedSkin == "suwudu")
+        #expect(model.displayedPetName == "苏无度")
+        #expect(model.displayedSettings.petName == "苏无度")
         #expect(model.displayedScale == 0.6)
         #expect(model.data.settings.wander)
     }
@@ -58,9 +69,11 @@ struct AppearancePreviewTests {
         model.changeSettings { $0 = draft.applying(to: $0) }
         model.endAppearancePreview()
         #expect(model.displayedSkin == "shenqing")
+        #expect(model.displayedPetName == "沈青")
         #expect(model.displayedScale == 1.1)
         let (saved, _) = try model.store.load()
         #expect(saved.settings.skin == "shenqing")
+        #expect(saved.settings.petName == "沈青")
         #expect(saved.settings.scale == 1.1)
     }
 }

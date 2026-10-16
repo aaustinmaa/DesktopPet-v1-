@@ -6,7 +6,7 @@ import Testing
     private var settings: Settings {
         var value = Settings()
         value.provider = "claude"
-        value.petName = "沈青"
+        value.skin = "shenqing"
         return value
     }
     private var memo: FocusMemoExtractionRequest {

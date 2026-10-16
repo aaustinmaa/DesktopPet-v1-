@@ -45,9 +45,11 @@ import UniformTypeIdentifiers
 @MainActor struct SettingsView: View {
     @ObservedObject var model: AppModel
     var close: () -> Void
+    var applyApplicationAppearance: (ApplicationIcon, String?) throws -> Void
     @State private var draft: SettingsDraft
-    init(model: AppModel, close: @escaping () -> Void) {
-        self.model = model; self.close = close
+    init(model: AppModel, close: @escaping () -> Void,
+         applyApplicationAppearance: @escaping (ApplicationIcon, String?) throws -> Void) {
+        self.model = model; self.close = close; self.applyApplicationAppearance = applyApplicationAppearance
         _draft = State(initialValue: SettingsDraft(model.data.settings))
     }
     private enum Category: String, CaseIterable {
@@ -60,6 +62,7 @@ import UniformTypeIdentifiers
     @State private var key = ""
     @State private var startup = SMAppService.mainApp.status == .enabled
     @State private var status = ""
+    private var selectedIcon: ApplicationIcon { ApplicationIcon(rawValue: draft.value.appIcon ?? "") ?? .suwudu }
     private func binding<T>(_ path: WritableKeyPath<Settings, T>, previewAppearance: Bool = false) -> Binding<T> {
         Binding(get: { draft.value[keyPath: path] }, set: {
             draft.value[keyPath: path] = $0
@@ -97,8 +100,9 @@ import UniformTypeIdentifiers
                 Text(status).font(.caption).foregroundStyle(PetTheme.muted)
                 Spacer()
                 Button("取消", action: close).keyboardShortcut(.cancelAction)
-                Button("保存", action: save).buttonStyle(PetButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                    .disabled(model.busy)
+                Button(ApplicationAppearance.needsRestart(for: selectedIcon) ? "保存并重新打开" : "保存", action: save)
+                    .buttonStyle(PetButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                    .disabled(model.busy || model.matchingBusy || model.memoExtractionBusy)
             }.padding(18).background(PetTheme.card)
         }.frame(minWidth: 610, minHeight: 580).petPage()
     }
@@ -111,18 +115,39 @@ import UniformTypeIdentifiers
             (draft.value.microMin, 1...120), (draft.value.microMax, 1...120), (draft.value.microSeconds, 1...300)]
         guard values.allSatisfy({ $0.1.contains($0.0) }) else { status = "请检查时长：专注和微休息间隔 1–120 分钟，喝水 10–240 分钟，漫游 3–300 秒，微休息 1–300 秒。"; return }
         do {
+            try ApplicationAppearance.validate(icon: selectedIcon)
             if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { try Keychain.save(key) }
             if startup != (SMAppService.mainApp.status == .enabled) {
                 if startup { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                 if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
             }
-            if model.changeSettings({ $0 = draft.applying(to: $0) }) { close() }
+            let previousIcon = model.data.settings.appIcon
+            if model.changeSettings({ $0 = draft.applying(to: $0) }) {
+                do { try applyApplicationAppearance(selectedIcon, previousIcon) }
+                catch {
+                    model.changeSettings { $0.appIcon = previousIcon }
+                    throw error
+                }
+                close()
+            }
         } catch { model.error = error.localizedDescription }
     }
     private var appearance: some View {
         PetCard("外观与行为") {
-            VStack(alignment: .leading, spacing: 6) { Text("名字").font(.headline); TextField("名字", text: binding(\.petName)) }
             Picker("角色", selection: binding(\.skin, previewAppearance: true)) { Text("苏无度").tag("suwudu"); Text("沈青").tag("shenqing") }
+            Text("名字随角色自动切换：\(draft.value.petName)")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                if let icon = ApplicationIcon(rawValue: draft.value.appIcon ?? "suwudu"), let image = try? icon.image() {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: 56, height: 56)
+                        .accessibilityHidden(true)
+                }
+                Picker("应用图标与名称", selection: Binding(get: { draft.value.appIcon ?? "suwudu" }, set: { draft.value.appIcon = $0 })) {
+                    ForEach(ApplicationIcon.allCases) { icon in Text(icon.title).tag(icon.rawValue) }
+                }
+            }
+            Text("Finder、Dock 和 ⌘Tab 使用所选图标，应用文件名变为“\(selectedIcon.title).app”，与桌宠角色独立。改名时会保存数据并重新打开应用，正在进行的专注会暂停。")
+                .font(.caption).foregroundStyle(.secondary)
             HStack { Slider(value: binding(\.scale, previewAppearance: true), in: 0.2...1.5, step: 0.05) { Text("桌宠大小") }; Text(draft.value.scale, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(width: 50) }
             Toggle("始终置顶", isOn: binding(\.topmost))
             Toggle("在所有桌面空间显示", isOn: binding(\.allSpaces))
@@ -325,7 +350,7 @@ import UniformTypeIdentifiers
                                     if message.role == "user" { Spacer(minLength: 25) }
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
-                                            Text(message.role == "user" ? "你" : model.data.settings.petName).font(.caption.bold())
+                                            Text(message.role == "user" ? "你" : model.displayedPetName).font(.caption.bold())
                                             Spacer()
                                             ChatCopyButton(content: message.content, onDark: message.role == "user")
                                         }

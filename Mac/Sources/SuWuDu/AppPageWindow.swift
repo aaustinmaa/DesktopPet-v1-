@@ -58,6 +58,9 @@ import AppKit
         // so a previously used page behind another app is not raised along with it.
         makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // Activation may finish later; ordinary orderFront can stay behind the
+        // foreground app when this request comes from a nonactivating panel.
+        orderFrontRegardless()
     }
 
     override func close() {

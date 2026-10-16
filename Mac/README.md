@@ -33,6 +33,19 @@ the pet and open the control panel. To pin it, secondary-click its Dock icon and
 choose Options → Keep in Dock. Closing a control window leaves the pet running;
 use Quit to exit the app.
 
+In **设置 → 外观与行为**, the character determines its name immediately, including
+the live preview and chat identity. Names cannot be edited separately. Cancelling
+restores the saved character and name; saving keeps them together after relaunch.
+**应用图标与名称** independently selects 苏无度 or 沈青 for Finder, Dock and
+Command–Tab, and renames the application to **苏无度.app** or **沈青.app** in its
+current folder. **保存并重新打开** saves data, pauses any active focus, waits for the
+old process to exit, then changes the Finder icon/name and reopens the app. The
+app must be in a writable folder; an existing application with the requested name
+is never overwritten. Finder custom-icon metadata and the outer directory name
+change without editing the sealed Info.plist or bundle resources. If the switch
+fails, the old name/icon are restored and the app reports the failure. Both icon
+choices use the same rounded shape and transparent margin.
+
 The installed application does not need Xcode, Python, or a separately installed
 Codex or Claude CLI, or either vendor’s desktop app. Full builds bundle pinned
 native Codex and unmodified official Claude Code runtimes. `--without-codex` and
