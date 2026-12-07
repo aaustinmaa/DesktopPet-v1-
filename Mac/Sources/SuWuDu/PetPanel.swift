@@ -11,12 +11,6 @@ final class PetPanel: NSPanel {
     let sprite = CALayer()
     let hammer = CALayer()
     private var sleepLayers: [CALayer] = []
-    // Always-visible "今天 count/target" pill under the pet's feet.
-    private let progressPill = CALayer()
-    private let progressText = CATextLayer()
-    private let progressTrack = CALayer()
-    private let progressFill = CALayer()
-    private var progress: (count: Int, target: Int)?
     private var currentSkin = "suwudu"
     private var cache: [String: CGImage] = [:]
     private var generation = 0
@@ -49,21 +43,6 @@ final class PetPanel: NSPanel {
             layer?.addSublayer(z)
             sleepLayers.append(z)
         }
-        let ink = NSColor(red: 40/255, green: 72/255, blue: 82/255, alpha: 1).cgColor
-        let jade = NSColor(red: 136/255, green: 191/255, blue: 184/255, alpha: 1).cgColor
-        progressPill.backgroundColor = NSColor(red: 240/255, green: 246/255, blue: 245/255, alpha: 0.94).cgColor
-        progressPill.borderColor = jade
-        progressPill.borderWidth = 1
-        progressText.foregroundColor = ink
-        progressText.alignmentMode = .left
-        progressText.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-        progressTrack.backgroundColor = NSColor(red: 136/255, green: 191/255, blue: 184/255, alpha: 0.3).cgColor
-        progressFill.backgroundColor = NSColor(red: 74/255, green: 146/255, blue: 136/255, alpha: 1).cgColor
-        progressTrack.addSublayer(progressFill)
-        progressPill.addSublayer(progressText)
-        progressPill.addSublayer(progressTrack)
-        progressPill.isHidden = true
-        layer?.addSublayer(progressPill)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layout() {
@@ -83,39 +62,7 @@ final class PetPanel: NSPanel {
             z.frame = CGRect(x: square.minX + left * side / 362, y: square.minY + (362 - top - height) * side / 362,
                              width: width * side / 362, height: height * side / 362)
         }
-        layoutProgress()
         CATransaction.commit()
-    }
-    func setProgress(count: Int, target: Int) {
-        guard progress?.count != count || progress?.target != target else { return }
-        progress = (count, target)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layoutProgress()
-        CATransaction.commit()
-    }
-    private func layoutProgress() {
-        guard let progress else { progressPill.isHidden = true; return }
-        progressPill.isHidden = false
-        let scale = max(0.6, bounds.width / 210)
-        let font = NSFont.systemFont(ofSize: 10 * scale, weight: .semibold)
-        let text = progress.target > 0 ? "今天 \(progress.count)/\(progress.target)" : "今天 \(progress.count) 个"
-        progressText.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: progressText.foregroundColor ?? NSColor.black.cgColor])
-        let textSize = (text as NSString).size(withAttributes: [.font: font])
-        let padding = 7 * scale, height = 16 * scale
-        let barWidth: CGFloat = progress.target > 0 ? 30 * scale : 0
-        let gap: CGFloat = barWidth > 0 ? 5 * scale : 0
-        let width = ceil(textSize.width) + barWidth + gap + padding * 2
-        progressPill.frame = CGRect(x: (bounds.width - width) / 2, y: 3 * scale, width: width, height: height)
-        progressPill.cornerRadius = height / 2
-        progressText.frame = CGRect(x: padding, y: (height - ceil(textSize.height)) / 2, width: ceil(textSize.width) + 1, height: ceil(textSize.height))
-        progressTrack.isHidden = barWidth == 0
-        let barHeight = 4 * scale
-        progressTrack.frame = CGRect(x: padding + ceil(textSize.width) + gap, y: (height - barHeight) / 2, width: barWidth, height: barHeight)
-        progressTrack.cornerRadius = barHeight / 2
-        let fraction = progress.target > 0 ? min(1, CGFloat(progress.count) / CGFloat(progress.target)) : 0
-        progressFill.frame = CGRect(x: 0, y: 0, width: barWidth * fraction, height: barHeight)
-        progressFill.cornerRadius = barHeight / 2
     }
     private func load(_ name: String) -> CGImage? {
         if let existing = cache[name] { return existing }
@@ -262,7 +209,6 @@ final class PetPanel: NSPanel {
     private var movementGeneration = 0
     private var positionSave: DispatchWorkItem?
     private var displayedSkin: String?
-    private var progressTimer: Timer?
     var onChat: (() -> Void)?
     var makeMenu: (() -> NSMenu)?
 
@@ -313,15 +259,6 @@ final class PetPanel: NSPanel {
         else if let screen = NSScreen.main { panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - panel.frame.width - 30, y: screen.visibleFrame.minY + 20)) }
         clamp()
         panel.orderFrontRegardless()
-        refreshProgress()
-        // Cheap poll: catches finished pomodoros, journal edits, phone imports and the 21:00 day rollover.
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshProgress() }
-        }
-    }
-    private func refreshProgress() {
-        let today = model.todayProgress
-        view.setProgress(count: today.count, target: today.target)
     }
     func applySettings() {
         for window in [panel, bubble] {
