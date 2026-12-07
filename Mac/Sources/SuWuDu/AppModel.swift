@@ -52,6 +52,7 @@ import Combine
     private var temporaryUntil = Date.distantPast
     private var bubbleUntil = Date.distantPast
     private var countdownUntil = Date.distantPast
+    private var countdownShowsProgress = false
     private var hydrationAt = Date()
     private var wanderAt = Date()
     private var gestureAt = Date()
@@ -112,6 +113,18 @@ import Combine
         if breakRemaining > 0 { return "休息 \(Int(ceil(breakRemaining)) / 60):\(String(format: "%02d", Int(ceil(breakRemaining)) % 60))" }
         return "准备好开始专注"
     }
+    /// Today's journal entry, using the same 21:00 day boundary as the journal.
+    var todayProgress: (count: Int, target: Int) {
+        let day = data.journalDay(FocusAccounting.key(Date()))
+        return (day.count, day.target)
+    }
+    /// Shown at micro-break chimes instead of a fixed phrase: time left plus today's tally.
+    var focusProgressLabel: String {
+        let seconds = max(0, Int(ceil(data.focus?.remaining ?? 0)))
+        let today = todayProgress
+        let tally = today.target > 0 ? "\(today.count)/\(today.target)" : "\(today.count)"
+        return "番茄钟剩余 \(seconds / 60):\(String(format: "%02d", seconds % 60))\n今日已完成 \(tally) 个番茄钟"
+    }
     var baseState: PetState {
         if let run = data.focus, !paused { return run.microRemaining != nil ? .reminder : .working }
         if breakRemaining > 0 { return .sleeping }
@@ -134,6 +147,7 @@ import Combine
     }
     func say(_ text: String, seconds: Double = 5) {
         countdownUntil = .distantPast
+        countdownShowsProgress = false
         displayBubble(text, seconds: seconds)
     }
     private func displayBubble(_ text: String, seconds: Double) {
@@ -168,8 +182,14 @@ import Combine
         }
     }
     private func showCountdown() {
+        countdownShowsProgress = false
         countdownUntil = Date().addingTimeInterval(4)
         displayBubble(focusLabel, seconds: 4)
+    }
+    private func showFocusProgress(seconds: Double) {
+        countdownShowsProgress = true
+        countdownUntil = Date().addingTimeInterval(seconds)
+        displayBubble(focusProgressLabel, seconds: seconds)
     }
     func toggleFocus() {
         wakeHit = nil
@@ -262,14 +282,16 @@ import Combine
                 run.microRemaining = nil
                 run.nextMicro = MicrobreakSchedule.next(settings: data.settings, remaining: run.remaining)
                 sound.play(data.settings.microEndSound)
-                say("继续工作吧。")
+                data.focus = run
+                showFocusProgress(seconds: 4)
             } else { run.microRemaining = micro - elapsed }
         } else if let next = run.nextMicro {
             if next <= elapsed && run.remaining > Double(data.settings.microSeconds) {
                 run.microRemaining = Double(data.settings.microSeconds)
                 run.nextMicro = nil
                 sound.play(data.settings.microStartSound, complete: true)
-                say("微休息 \(data.settings.microSeconds) 秒，听到第二声再继续工作。", seconds: Double(data.settings.microSeconds + 1))
+                data.focus = run
+                showFocusProgress(seconds: Double(data.settings.microSeconds + 1))
             } else { run.nextMicro = next <= elapsed ? nil : next - elapsed }
         }
         data.focus = run
@@ -296,7 +318,9 @@ import Combine
         advanceFocus()
         let now = Date()
         if now >= temporaryUntil && state != baseState { restoreAnimation() }
-        if now < countdownUntil { displayBubble(focusLabel, seconds: countdownUntil.timeIntervalSince(now)) }
+        if now < countdownUntil {
+            displayBubble(countdownShowsProgress ? focusProgressLabel : focusLabel, seconds: countdownUntil.timeIntervalSince(now))
+        }
         if now >= bubbleUntil && !bubble.isEmpty { bubble = ""; onBubble?("") }
         if now >= hydrationAt {
             hydrationAt = now.addingTimeInterval(Double(data.settings.hydrationMinutes * 60))
